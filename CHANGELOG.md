@@ -34,6 +34,8 @@ for agents is in [CLAUDE.md](CLAUDE.md#cutting-a-release).
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-01
+
 ### Fixed
 
 - **`serve` no longer stays up with a dead bus connection.** The client reconnects forever, but nats.go
