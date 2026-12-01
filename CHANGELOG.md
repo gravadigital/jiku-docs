@@ -44,6 +44,11 @@ for agents is in [CLAUDE.md](CLAUDE.md#cutting-a-release).
   the container. `serve` now exits with an error when the connection is closed, so the restart policy
   brings up a fresh connection, and it logs every disconnect (`bus disconnected, reconnecting`) and
   reconnect (`bus reconnected`), which went unlogged before.
+- **A data race when answering a bus request.** Each request runs in its own goroutine, which answered
+  with micro's `Respond`/`Error` after the micro handler had already returned, while micro was reading the
+  request's error state for its stats. The reply is now published directly on the reply subject, with the
+  same body and the same `Nats-Service-Error` headers on a failure; the only difference is that
+  `nats micro stats` no longer counts the errors, which it did not count reliably before either.
 
 ### Notes for existing installations
 

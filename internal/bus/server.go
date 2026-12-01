@@ -30,6 +30,7 @@ const RequestTimeout = 30 * time.Second
 
 // Server holds the registered micro services.
 type Server struct {
+	nc       *nats.Conn
 	services []micro.Service
 	sem      chan struct{}
 	stop     sync.Once
@@ -52,7 +53,7 @@ func SemVer(v string) string {
 
 // Start registers both services.
 func Start(nc *nats.Conn, svc *service.Service, serviceName, instance, version string, log *slog.Logger) (*Server, error) {
-	s := &Server{sem: make(chan struct{}, 2*MaxInFlight)}
+	s := &Server{nc: nc, sem: make(chan struct{}, 2*MaxInFlight)}
 	version = SemVer(version)
 	planes := []struct {
 		plane, desc string
@@ -106,15 +107,30 @@ func (s *Server) handle(svc *service.Service, plane string, req micro.Request) {
 			corr = corr[:128]
 		}
 		reply := svc.Dispatch(ctx, service.Request{Plane: plane, Subject: req.Subject(), Data: req.Data(), CorrelationID: corr})
-		body := reply.Encode()
-		if reply.Status == protocol.StatusSuccess {
-			_ = req.Respond(body)
-			return
-		}
-		// Like core: the envelope travels in the body; the Nats-Service-Error headers are added,
-		// never a replacement for it.
-		_ = req.Error("500", reply.ErrorCode, body)
+		s.respond(req.Reply(), reply)
 	}()
+}
+
+// respond publishes the reply on the request's reply subject with the connection, not with
+// req.Respond or req.Error: micro reads the request's error state as soon as the handler returns,
+// and the handler returns before this goroutine answers, so writing it from here is a data race.
+// The cost is that micro's endpoint stats do not count these errors.
+//
+// Like core: the envelope travels in the body; the Nats-Service-Error headers are added on a
+// failure, never a replacement for it.
+func (s *Server) respond(subject string, reply protocol.Reply) {
+	if subject == "" {
+		return // a publish, not a request: nobody is waiting for the answer
+	}
+	msg := &nats.Msg{Subject: subject, Data: reply.Encode()}
+	if reply.Status != protocol.StatusSuccess {
+		desc := reply.ErrorCode
+		if desc == "" {
+			desc = reply.Status
+		}
+		msg.Header = nats.Header{micro.ErrorHeader: {desc}, micro.ErrorCodeHeader: {"500"}}
+	}
+	_ = s.nc.PublishMsg(msg)
 }
 
 // Stop unregisters the services (in-flight requests finish).
