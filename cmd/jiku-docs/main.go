@@ -244,6 +244,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		return err
 	}
 	defer client.Close()
+	busClosed := watchBus(client.Conn(), log)
 	m := metrics.New()
 	inst, err := app.Start(ctx, app.Options{
 		NC: client.Conn(), DB: pool, Blob: bs, Core: core, Log: log, Metrics: m, Version: version,
@@ -271,17 +272,25 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 			},
 		})
 	}()
-	select {
-	case <-ctx.Done():
-	case err := <-httpErr:
-		if err != nil {
-			log.Error("health server failed", "err", err.Error())
+	var busErr error
+wait:
+	for {
+		select {
+		case <-ctx.Done():
+			break wait
+		case <-busClosed:
+			busErr = busClosedError(client.Conn()) // main logs it and exits 1
+			break wait
+		case err := <-httpErr:
+			if err != nil {
+				log.Error("health server failed", "err", err.Error())
+			}
+			httpErr = nil // a nil channel never fires: keep waiting for the signal or the bus
 		}
-		<-ctx.Done()
 	}
 	log.Info("shutting down")
 	inst.Stop()
-	return nil
+	return busErr
 }
 
 func migrate(ctx context.Context, cfg config.Config, log *slog.Logger) error {

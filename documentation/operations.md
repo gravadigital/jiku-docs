@@ -28,6 +28,12 @@ The image's entrypoint is the `jiku-docs` binary; the default command is `serve`
 | `/readyz` | 200 only when the database answers and the bus connection is up |
 | `/metrics` | Prometheus metrics |
 
+A dropped bus connection is retried forever (`bus disconnected, reconnecting`, then `bus reconnected`).
+If a reconnect is refused twice with the same authorization error (Zitadel unreachable or the
+auth-callout refusing the token), the connection is closed for good and `serve` **exits with an error**
+so the container's restart policy brings it back with a fresh connection. Run it with
+`restart: always` or `unless-stopped`.
+
 This HTTP is for operation only; the business health is that of the micro services:
 
 ```sh

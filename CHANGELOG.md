@@ -34,6 +34,23 @@ for agents is in [CLAUDE.md](CLAUDE.md#cutting-a-release).
 
 ## [Unreleased]
 
+### Fixed
+
+- **`serve` no longer stays up with a dead bus connection.** The client reconnects forever, but nats.go
+  closes the connection for good when a reconnect is refused twice with the same authorization error,
+  which is what happens if the bus drops while Zitadel is down or being upgraded (no token can be minted)
+  or the auth-callout refuses the token. The process then kept running with no bus: requests to the
+  module timed out and every call to core failed with `nats: connection closed`, until someone restarted
+  the container. `serve` now exits with an error when the connection is closed, so the restart policy
+  brings up a fresh connection, and it logs every disconnect (`bus disconnected, reconnecting`) and
+  reconnect (`bus reconnected`), which went unlogged before.
+
+### Notes for existing installations
+
+- **The container needs a restart policy** (`restart: always` or `unless-stopped`, as in the connectors
+  deploy): without one, a closed bus connection now stops the container instead of leaving it running
+  without the bus.
+
 ## [1.1.1] - 2026-10-28
 
 ### Added
